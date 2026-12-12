@@ -1,0 +1,15 @@
+# Private configuration, runtime state, and local metadata
+.env
+.env.*
+app.json
+config.json
+token.json
+bearer.header
+state.json
+inbox-*.json
+weather.json
+board-*.json
+*.tmp
+.DS_Store
+._*
+secrets/
