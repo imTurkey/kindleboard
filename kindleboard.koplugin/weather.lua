@@ -21,11 +21,23 @@ function M.pull(core)
         low=(d.temperature_2m_min or {})[1], high=(d.temperature_2m_max or {})[1] }
 end
 local codes={ [0]='晴', [1]='大部晴朗', [2]='局部多云', [3]='阴', [45]='雾', [48]='雾凇', [51]='毛毛雨', [53]='毛毛雨', [55]='毛毛雨', [56]='冻毛毛雨', [57]='冻毛毛雨', [61]='小雨', [63]='中雨', [65]='大雨', [66]='冻雨', [67]='冻雨', [71]='小雪', [73]='中雪', [75]='大雪', [77]='雪粒', [80]='小阵雨', [81]='阵雨', [82]='强阵雨', [85]='阵雪', [86]='强阵雪', [95]='雷雨', [96]='雷雨伴冰雹', [99]='雷雨伴冰雹' }
+-- 返回两个值：基础信息行，和详细信息行
 function M.describe(w)
     if not w or type(w.temp)~='number' then return '天气暂无数据','联网后更新' end
+    -- 第一行：城市、天气、当前温度
     local now=('%s · %s · %.0f°C'):format(w.city,codes[w.code] or '天气',w.temp)
+    -- 第二行：温度范围
     local range=(w.low and w.high) and ('最低 %.0f°  /  最高 %.0f°'):format(w.low,w.high) or ''
     if w.at and os.time()-w.at>=M.interval then range=range=='' and '缓存天气' or (range..'  ·  缓存') end
     return now,range
+end
+-- 专门为消息界面提供的紧凑格式（单行）
+function M.describeCompact(w)
+    if not w or type(w.temp)~='number' then return '天气暂无数据' end
+    -- 合并所有信息到一行
+    local tempRange = (w.low and w.high) and ('  /  最低 %.0f°  最高 %.0f°'):format(w.low,w.high) or ''
+    local result = ('%s · %s · %.0f°C%s'):format(w.city,codes[w.code] or '天气',w.temp,tempRange)
+    if w.at and os.time()-w.at>=M.interval then result = result .. '  ·  缓存' end
+    return result
 end
 return M

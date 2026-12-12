@@ -17,7 +17,8 @@ local forecast=core.read('weather.json')
 local Plugin=WidgetContainer:extend{name='kindleboard',is_doc_only=false}
 local owner,board,suspended,paused,status,opened
 if not inbox then status='本地消息无法读取，同步已暂停' end
-local jobs={messages={interval=300},weather={interval=7200}}
+-- 调整同步间隔：消息30分钟，天气2小时
+local jobs={messages={interval=1800},weather={interval=7200}}
 local function notifyBoard() if board and not board.closed then board:invalidate(true) end end
 local function persist(reason)
     if not inbox then return false end
@@ -41,6 +42,7 @@ local function openBoard()
     if not owner or suspended or (board and not board.closed) then return end
     board=Board:new{calendar=calendar,layout=layout,items=function() return state.pending,state.undo end,
         weather=function() return weather.describe(forecast) end,
+        weatherCompact=function() return weather.describeCompact(forecast) end,
         leave=closeBoard,dismiss=function(id) saveChange(layout.dismiss(state,id),'dismiss') end,
         restore=function() saveChange(layout.undo(state),'undo') end}
     UI:show(board)

@@ -32,6 +32,7 @@ function M:init()
     self.dimen=Screen:getSize()
     self.ges_events.TapBoard={GestureRange:new{ges='tap',range=self.dimen}}
     self.key_events.Back={{'Back'}}
+    self.previousMessageCount = 0
     self.clock=function()
         if self.closed or self.sleeping then return end
         self:invalidate(false)
@@ -62,7 +63,13 @@ function M:releaseAwake()
     PluginShare.pause_auto_suspend=self.previousAutoSuspend
     self.previousAutoSuspend=nil
 end
-function M:onShow() self:holdAwake();self:armClock();self:invalidate(true) end
+function M:onShow() 
+    local items = self.items()
+    self.previousMessageCount = #items
+    self:holdAwake()
+    self:armClock()
+    self:invalidate(true) 
+end
 function M:onSuspend() self.sleeping=true;self:releaseAwake();UI:unschedule(self.clock) end
 function M:onResume()
     if self.closed then return end
@@ -76,6 +83,16 @@ function M:onCloseWidget()
 end
 function M:invalidate(full)
     if not self.closed and not self.sleeping then
+        -- 检查消息数量变化，自动切换视图
+        local items = self.items()
+        local currentCount = #items
+        if self.previousMessageCount == 0 and currentCount > 0 and self.view == 'clock' then
+            -- 从无消息到有消息，自动切换到消息视图
+            self.view = 'messages'
+            self.tiles = {}
+            full = true
+        end
+        self.previousMessageCount = currentCount
         UI:setDirty(self, full and 'ui' or 'partial', full and self.dimen or self.clockRegion or self.dimen)
     end
 end
@@ -151,6 +168,7 @@ function M:paintTo(bb)
     fill(0,0,W,H,white)
     local messages=self:showsMessages(items)
     if not messages then
+        -- 全屏时钟模式：保持原有的两行天气显示
         self.clockRegion=Geom:new{x=0,y=0,w=W,h=H-footer}
         local clockfont=math.min(260,floor(W/3.55))
         line(bb,time,p,floor(H*.045),W-2*p,floor(H*.29),clockfont,'tfont')
@@ -162,16 +180,19 @@ function M:paintTo(bb)
         line(bb,w1,2*p,floor(H*.69),W-4*p,floor(H*.075),32,'tfont')
         line(bb,w2,2*p,floor(H*.775),W-4*p,floor(H*.061),20)
     else
+        -- 消息界面：使用紧凑的三行布局
         self.clockRegion=Geom:new{x=0,y=0,w=W,h=top}
         local left=floor(W*.33)
         line(bb,time,p,floor(p/2),left-p*2,top-p,64,'tfont','left')
         local shortday=('%04d-%02d-%02d · 周%s'):format(d.year,d.month,d.day,week[d.wday])
-        local header=math.floor((top-p/2)/4)
+        -- 三行布局：日期+农历、节气、天气（紧凑格式）
+        local header=math.floor((top-p/2)/3)
         local start=math.floor(p/4)
         line(bb,shortday..'  /  '..lunar,left,start,W-left-p,header,20,'tfont','left')
         line(bb,term,left,start+header,W-left-p,header,18,'cfont','left')
-        line(bb,w1,left,start+2*header,W-left-p,header,18,'cfont','left')
-        line(bb,w2,left,start+3*header,W-left-p,header,18,'cfont','left')
+        -- 天气使用紧凑格式（单行包含所有信息）
+        local weatherCompact = self.weatherCompact and self.weatherCompact() or w1
+        line(bb,weatherCompact,left,start+2*header,W-left-p,header,16,'cfont','left')
         local area=H-top-footer
         -- Stable across clock/weather redraws, regenerated when pending IDs change.
         local gap=math.max(3,floor(p*.62))
@@ -230,15 +251,17 @@ function M:paintTo(bb)
     self.exitRect={x=p,y=H-footer,w=bw,h=footer}
     self.undoRect=undo and {x=W-p-bw,y=H-footer,w=bw,h=footer} or nil
     self.toggleRect={x=p+bw,y=H-footer,w=W-2*(p+bw),h=footer}
-    line(bb,'退出看板',p,H-footer,bw,footer,18,'cfont')
+    -- 统一三个按钮的UI：相同字体、字号和灰色背景
+    fill(p,H-footer+floor(p/3),bw,footer-floor(2*p/3),grey)
+    line(bb,'退出看板',p,H-footer,bw,footer,20,'tfont')
     local label=messages and '切换到全屏时钟' or ('切换到消息（'..#items..'）')
     if messages and overflow>0 then label=label..' · '..overflow..' 条待显示' end
     local r=self.toggleRect
     fill(r.x+p,r.y+floor(p/3),r.w-2*p,r.h-floor(2*p/3),grey)
     line(bb,label,r.x+2*p,r.y,r.w-4*p,r.h,20,'tfont')
     if undo then
-        fill(self.undoRect.x,self.undoRect.y+floor(p/3),bw,footer-floor(2*p/3),grey)
-        line(bb,'撤销',self.undoRect.x,H-footer,bw,footer,21,'tfont')
+        fill(self.undoRect.x+p,self.undoRect.y+floor(p/3),bw-2*p,footer-floor(2*p/3),grey)
+        line(bb,'撤销',self.undoRect.x,H-footer,bw,footer,20,'tfont')
     end
 end
 function M:onTapBoard(_,g)
@@ -252,7 +275,24 @@ function M:onTapBoard(_,g)
         return true
     end
     if inside(self.undoRect,p) then self.restore();return true end
-    for _,r in ipairs(self.tiles or {}) do if inside(r,p) then if r.drawn then self.dismiss(r.item.id) end;return true end end
+    for _,r in ipairs(self.tiles or {}) do 
+        if inside(r,p) then 
+            if r.drawn then 
+                self.dismiss(r.item.id)
+                -- 检查是否所有消息都已清空，自动切换到全屏时钟
+                UI:tickAfterNext(function()
+                    local current_items = self.items()
+                    if #current_items == 0 and self.view ~= 'clock' then
+                        self.view = 'clock'
+                        self.tiles = {}
+                        self.previousMessageCount = 0
+                        UI:setDirty(self,'flashui',self.dimen)
+                    end
+                end)
+            end
+            return true 
+        end 
+    end
     return true
 end
 return M
