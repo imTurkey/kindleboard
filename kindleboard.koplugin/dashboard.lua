@@ -110,7 +110,7 @@ local function line(bb,text,x,y,w,maxh,size,font,align)
         t:free();size=size-1
         t=Text:new{text=text,face=Font:getFace(font or 'cfont',size),max_width=w};d=t:getSize()
     end
-    if d.h<=maxh then t:paintTo(bb,x+(align=='left' and 0 or floor((w-d.w)/2)),y+floor((maxh-d.h)/2)) end
+    if d.h<=maxh then t:paintTo(bb,x+(align=='left' and 0 or (align=='right' and w-d.w or floor((w-d.w)/2))),y+floor((maxh-d.h)/2)) end
     t:free()
 end
 -- Never give a short message a height-limited (paged/truncated) widget.
@@ -162,6 +162,8 @@ function M:paintTo(bb)
     local w1,w2=self.weather()
     local items, undo=self.items()
     local footer=math.max(floor(H*.055),p*2)
+    local batteryHeight=Screen:scaleBySize(28)
+    local batteryY=floor(p/4)
     local top=floor(H*.135)
     local overflow=0
     self.tiles={}
@@ -180,14 +182,16 @@ function M:paintTo(bb)
         line(bb,w1,2*p,floor(H*.69),W-4*p,floor(H*.075),32,'tfont')
         line(bb,w2,2*p,floor(H*.775),W-4*p,floor(H*.061),20)
     else
-        -- 消息界面：使用紧凑的三行布局
+        -- 为右上角电量预留空间，保留日期、节气和天气三行布局。
+        local headerTop=batteryY+batteryHeight
+        top=top+headerTop
         self.clockRegion=Geom:new{x=0,y=0,w=W,h=top}
         local left=floor(W*.33)
-        line(bb,time,p,floor(p/2),left-p*2,top-p,64,'tfont','left')
+        line(bb,time,p,headerTop+floor(p/2),left-p*2,top-headerTop-p,64,'tfont','left')
         local shortday=('%04d-%02d-%02d · 周%s'):format(d.year,d.month,d.day,week[d.wday])
         -- 三行布局：日期+农历、节气、天气（紧凑格式）
-        local header=math.floor((top-p/2)/3)
-        local start=math.floor(p/4)
+        local header=math.floor((top-headerTop-p/2)/3)
+        local start=headerTop+math.floor(p/4)
         line(bb,shortday..'  /  '..lunar,left,start,W-left-p,header,20,'tfont','left')
         line(bb,term,left,start+header,W-left-p,header,18,'cfont','left')
         -- 天气使用紧凑格式（单行包含所有信息）
@@ -246,6 +250,14 @@ function M:paintTo(bb)
             end
         end
     end
+    -- Read battery capacity only when the board already repaints; no extra timer.
+    local power=Device:getPowerDevice()
+    local capacity=power and tonumber(power:getCapacity())
+    local battery='电量 --%'
+    if capacity and capacity>=0 and capacity<=100 then
+        battery=('电量 %d%%'):format(floor(capacity))
+    end
+    line(bb,battery,p,batteryY,W-2*p,batteryHeight,20,'cfont','right')
     rule(p,H-footer,W-2*p)
     local bw=math.max(floor(W*.19),p*3)
     self.exitRect={x=p,y=H-footer,w=bw,h=footer}
